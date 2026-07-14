@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>แบบทดสอบ</title>
+<style>
+  /* ========== รีเซ็ตค่าพื้นฐานของทุก element ========== */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: "Segoe UI", "Tahoma", sans-serif;
+    background: #f5f6f8;
+  }
+
+  /* ========== กล่องจับเวลา (มุมขวาบน สีแดงเด่นชัด) ========== */
+  #timer-box {
+    position: fixed;          /* ตรึงตำแหน่งไว้ ไม่เลื่อนตามการ scroll */
+    top: 12px;
+    right: 12px;
+    background: #d9534f;
+    border: 2px solid #b52b27;
+    border-radius: 10px;
+    padding: 10px 18px;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(217,83,79,0.4);
+    z-index: 1000;            /* ให้ลอยอยู่เหนือฟอร์ม */
+    min-width: 120px;
+    text-align: center;
+    transition: background 0.3s;
+  }
+
+  #timer-label {              /* ข้อความ "เวลาที่เหลือ" ตัวเล็กด้านบน */
+    font-size: 11px;
+    font-weight: 400;
+    color: #ffe5e4;
+    display: block;
+    margin-bottom: 3px;
+    letter-spacing: 0.5px;
+  }
+
+  #timer-text {               /* ตัวเลขเวลา ตัวใหญ่ */
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;  /* ตัวเลขกว้างเท่ากัน ไม่กระตุก */
+    display: block;
+  }
+
+  /* กะพริบเตือนเมื่อเหลือ 5 นาทีสุดท้าย (เพิ่ม class .warning ด้วย JS) */
+  #timer-box.warning {
+    animation: pulse 1s infinite;
+  }
+  @keyframes pulse {
+    0%   { box-shadow: 0 3px 10px rgba(217,83,79,0.4); }
+    50%  { box-shadow: 0 3px 18px rgba(217,83,79,0.95); background:#c9302c; }
+    100% { box-shadow: 0 3px 10px rgba(217,83,79,0.4); }
+  }
+
+  /* สถานะ "ส่งแล้ว" — เปลี่ยนกล่องเวลาเป็นสีเขียว (เพิ่ม class .submitted ด้วย JS) */
+  #timer-box.submitted {
+    background: #4caf50;
+    border-color: #3d8b40;
+    box-shadow: 0 3px 10px rgba(76,175,80,0.4);
+    animation: none;          /* หยุดกะพริบ */
+  }
+  #timer-box.submitted #timer-label { color: #e3f5e4; }
+
+  /* ========== พื้นที่แสดงฟอร์มที่ฝังไว้ ========== */
+  #form-wrapper {
+    padding-top: 80px;        /* เว้นที่ด้านบนไม่ให้ฟอร์มชนกล่องเวลา */
+    display: flex;
+    justify-content: center;  /* จัดฟอร์มไว้กึ่งกลางจอ */
+  }
+
+  iframe {
+    width: 100%;
+    max-width: 640px;         /* จำกัดความกว้างสูงสุดของฟอร์ม */
+    height: 90vh;             /* สูง 90% ของความสูงจอ */
+    border: none;
+  }
+
+  /* ========== หน้าจอทับเมื่อหมดเวลา (ซ่อนไว้ตอนแรก) ========== */
+  #timeout-overlay {
+    display: none;            /* ซ่อนไว้ก่อน จะแสดงเมื่อหมดเวลาด้วย JS */
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: #ffffff;
+    z-index: 2000;            /* สูงกว่าทุกอย่าง เพื่อบังฟอร์มทั้งหมด */
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+  }
+  #timeout-overlay h1 { font-size: 28px; color: #d9534f; margin-bottom: 12px; }
+  #timeout-overlay p  { font-size: 16px; color: #555; }
+</style>
+</head>
+<body>
+
+  <!-- กล่องจับเวลา -->
+  <div id="timer-box">
+    <span id="timer-label">เวลาที่เหลือ</span>
+    <span id="timer-text">30:00</span>   <!-- ค่าเริ่มต้นที่โชว์ก่อน JS ทำงาน -->
+  </div>
+
+  <!-- ฟอร์มที่ฝังไว้ (JS จะใส่ src ให้ทีหลัง) -->
+  <div id="form-wrapper">
+    <iframe id="quiz-frame" title="แบบทดสอบ">กำลังโหลดฟอร์ม...</iframe>
+  </div>
+
+  <!-- หน้าจอที่จะแสดงเมื่อหมดเวลา -->
+  <div id="timeout-overlay">
+    <h1 id="timeout-title">หมดเวลาทำแบบทดสอบ</h1>
+    <p id="timeout-msg">กรุณาติดต่อผู้ดูแลระบบหากต้องการความช่วยเหลือเพิ่มเติม</p>
+  </div>
+
+  <script>
+    /* ==================================================================
+       ┃  กล่องตั้งค่า — แก้เฉพาะส่วนนี้ก็พอ                              ┃
+       ==================================================================
+
+       ◆ พฤติกรรมการจับเวลา (เวอร์ชันนี้):
+           เปิดหน้า หรือ refresh ทุกครั้ง = เริ่มจับเวลาใหม่ 30 นาทีทันที
+           *** หมายเหตุ: แบบนี้ผู้ทำสามารถ refresh เพื่อขอเวลาเพิ่มได้
+               ถ้าต้องการกันโกง ให้ตั้งค่าฝั่ง Google Form ช่วย (จำกัด 1
+               response + บังคับ sign-in) และตรวจย้อนหลังด้วย timestamp ***
+
+       ◆ วิธีปรับเวลาทำแบบทดสอบ:
+           เปลี่ยนตัวเลขที่ DURATION_MINUTES ด้านล่าง (หน่วยเป็น "นาที")
+
+       ◆ วิธีนำไปใช้กับ Google Form อื่น:
+           เปลี่ยน FORM_BASE_URL เป็นลิงก์ฟอร์มใหม่ (จุดเดียว)
+       ================================================================== */
+
+    // [ปรับเวลา] เวลาทำแบบทดสอบ หน่วยเป็นนาที
+    const DURATION_MINUTES = 30;
+
+    // [เปลี่ยนฟอร์ม] ลิงก์ฟอร์มที่จะฝัง
+    const FORM_BASE_URL = "https://forms.gle/tDsYSgnVFr5EbpVG9";
+
+    // (ทางเลือก) ID ช่องคำตอบสั้นในฟอร์มที่ใช้เก็บเวลาเริ่ม เว้นว่างถ้าไม่ใช้
+    const START_TIME_ENTRY_ID = "";   // ตัวอย่าง: "entry.1234567890"
+
+    // ยอมให้นาฬิกาคลาดเคลื่อนย้อนหลังได้กี่วินาที ก่อนถือว่าจงใจปรับเวลา
+    const CLOCK_BACK_TOLERANCE = 60;
+
+    /* ================= จบส่วนตั้งค่า — ด้านล่างไม่ต้องแก้ ================= */
+
+
+    // ---------- อ้างอิง element ต่าง ๆ บนหน้า ----------
+    const timerText     = document.getElementById('timer-text');
+    const timerBox      = document.getElementById('timer-box');
+    const timerLabel    = document.getElementById('timer-label');
+    const formWrapper   = document.getElementById('form-wrapper');
+    const timeoutOverlay= document.getElementById('timeout-overlay');
+    const timeoutTitle  = document.getElementById('timeout-title');
+    const timeoutMsg    = document.getElementById('timeout-msg');
+    const iframe        = document.getElementById('quiz-frame');
+
+
+    // ---------- 1) เริ่มจับเวลาใหม่ทุกครั้งที่โหลดหน้า ----------
+    // เก็บค่าไว้ในหน่วยความจำเท่านั้น (ไม่บันทึกลง localStorage)
+    // -> พอ refresh / เปิดใหม่ ค่าจะหายและเริ่มนับใหม่โดยอัตโนมัติ
+    const startTime = Date.now();   // เวลาเริ่มทำ = ตอนนี้เสมอ
+    let maxElapsed = 0;             // เวลาที่ใช้ไปสูงสุด (สำหรับกันปรับนาฬิกาในรอบนี้)
+    let tampered = false;          // ธงบอกว่าตรวจพบการปรับเวลา
+    let submitted = false;         // ธงบอกว่าผู้ใช้กดส่งฟอร์มแล้ว
+
+
+    // ---------- 2) จับการกดส่ง แล้วประกอบลิงก์ฟอร์ม ----------
+    // จับได้ว่า iframe โหลดหน้าใหม่กี่ครั้ง ผ่าน event 'load'
+    //   โหลดครั้งที่ 1 = ฟอร์มแสดงครั้งแรก / ครั้งที่ 2 = กดส่งแล้ว
+    //   *ใช้ได้กับฟอร์มหน้าเดียวเท่านั้น*
+    let loadCount = 0;
+    iframe.addEventListener('load', function () {
+      loadCount++;
+      if (loadCount >= 2 && !submitted) {
+        onSubmitted();
+      }
+    });
+
+    let formUrl = FORM_BASE_URL;
+    if (START_TIME_ENTRY_ID) {
+      const separator = formUrl.includes('?') ? '&' : '?';
+      const startISO = new Date(startTime).toLocaleString('sv-SE');
+      formUrl += separator + encodeURIComponent(START_TIME_ENTRY_ID)
+                 + '=' + encodeURIComponent(startISO);
+    }
+    iframe.src = formUrl;      // ตั้ง src หลังผูก event 'load' แล้ว
+
+
+    // ---------- 3) คำนวณเวลาที่เหลือ + กันปรับนาฬิกา (ในรอบนี้) ----------
+    const totalSeconds = DURATION_MINUTES * 60;
+
+    function getRemaining() {
+      const rawElapsed = Math.floor((Date.now() - startTime) / 1000);
+      if (rawElapsed < -CLOCK_BACK_TOLERANCE) tampered = true;   // ปรับนาฬิกาย้อนหลัง
+      if (rawElapsed > maxElapsed) maxElapsed = rawElapsed;       // monotonic
+      return totalSeconds - maxElapsed;
+    }
+
+    function formatTime(sec) {
+      if (sec < 0) sec = 0;
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    // เมื่อกดส่งฟอร์มสำเร็จ -> หยุดนับเวลา และแสดงสถานะ "ส่งแล้ว"
+    function onSubmitted() {
+      submitted = true;
+      clearInterval(intervalId);
+      timerBox.classList.remove('warning');
+      timerBox.classList.add('submitted');
+      timerLabel.textContent = "ส่งแบบทดสอบแล้ว";
+      timerText.textContent = "✓";
+    }
+
+    // จบเพราะหมดเวลา หรือ ตรวจพบการปรับเวลา
+    function endQuiz(isTampered) {
+      clearInterval(intervalId);
+      if (isTampered) {
+        timeoutTitle.textContent = "ตรวจพบการปรับเวลาของเครื่อง";
+        timeoutMsg.textContent = "ระบบได้ยุติการทำแบบทดสอบ กรุณาติดต่อผู้ดูแลระบบ";
+      }
+      formWrapper.style.display = 'none';
+      timerBox.style.display = 'none';
+      timeoutOverlay.style.display = 'flex';
+    }
+
+    // ฟังก์ชันที่ถูกเรียกทุก 1 วินาที
+    function tick() {
+      if (submitted) return;                  // ส่งแล้ว ไม่ต้องทำอะไรต่อ
+      const remaining = getRemaining();
+      timerText.textContent = formatTime(remaining);
+      if (remaining <= 300) timerBox.classList.add('warning');   // เตือน 5 นาทีสุดท้าย
+      if (tampered) { endQuiz(true); return; }                   // พบปรับเวลา -> จบ
+      if (remaining <= 0) endQuiz(false);                        // หมดเวลา -> จบ
+    }
+
+    tick();
+    const intervalId = setInterval(tick, 1000);
+  </script>
+
+</body>
+</html>
